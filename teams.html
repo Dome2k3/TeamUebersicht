@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <title>Team Anmeldung</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+    tr.neutral { background-color: #f9f9f9; }
+    tr.angemeldet { background-color: #c8f7c5; }
+    tr.abgemeldet { background-color: #f7c5c5; }
+    input[type="number"] { width: 60px; padding: 4px; }
+    button { padding: 5px 10px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; margin: 2px; }
+    button.angemeldet { background-color: #4CAF50; color: white; }
+    button.abgemeldet { background-color: #f44336; color: white; }
+    button.extra { background-color: #2196F3; color: white; }
+    button.alpha { background-color: #ddd; color: black; }
+    #stats { margin-bottom: 15px; font-size: 16px; }
+    #search { padding: 5px; width: 200px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+<h1>Team Anmeldung</h1>
+
+<!-- Statistik -->
+<div id="stats">
+  Gesamt: <span id="teamCount">0</span> |
+  Angemeldet: <span id="angemeldetCount">0</span> |
+  Abgemeldet: <span id="abgemeldetCount">0</span> |
+  Teilnehmer: <span id="teilnehmerCount">0</span>
+</div>
+
+<!-- Buchstaben Filter -->
+<div id="alphaFilter"></div>
+
+<input type="text" id="search" placeholder="Team suchen..." onkeyup="filterTeams()">
+
+<table id="teamTable">
+  <thead>
+  <tr>
+    <th>ID</th>
+    <th>Team</th>
+    <th>Anmelder</th>
+    <th>E-Mail</th>
+    <th>Status</th>
+    <th>Teilnehmer</th>
+    <th>Extra</th>
+  </tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<script>
+  let teams = [];
+  let currentAlphaFilter = ''; // für A-Z Filter
+
+  async function loadTeams() {
+    const res = await fetch("http://192.168.0.187:3002/teams");
+    teams = await res.json();
+    renderAlphaButtons();
+    renderTeams();
+    updateStats();
+  }
+
+  function renderAlphaButtons() {
+    const container = document.getElementById('alphaFilter');
+    container.innerHTML = '';
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    letters.forEach(letter => {
+      const btn = document.createElement('button');
+      btn.textContent = letter;
+      btn.className = 'alpha';
+      btn.onclick = () => {
+        currentAlphaFilter = letter;
+        renderTeams();
+      };
+      container.appendChild(btn);
+    });
+
+    const resetBtn = document.createElement('button');
+    resetBtn.textContent = 'Alle';
+    resetBtn.className = 'alpha';
+    resetBtn.onclick = () => {
+      currentAlphaFilter = '';
+      renderTeams();
+    };
+    container.appendChild(resetBtn);
+  }
+
+  function renderTeams() {
+    const tbody = document.querySelector("#teamTable tbody");
+    tbody.innerHTML = "";
+
+    const searchFilter = document.getElementById("search").value.toLowerCase();
+
+    teams.forEach(team => {
+      // Filter nach A-Z
+      if(currentAlphaFilter && !team.name.toUpperCase().startsWith(currentAlphaFilter)) return;
+
+      // Filter nach Suchtext
+      if(searchFilter && !team.name.toLowerCase().includes(searchFilter)) return;
+
+      const tr = document.createElement("tr");
+      tr.className = team.status || "neutral";
+
+      const statusButtonClass = team.status === "angemeldet" ? "angemeldet" :
+              team.status === "abgemeldet" ? "abgemeldet" : "";
+
+      tr.innerHTML = `
+      <td>${team.id}</td>
+      <td>${team.name}</td>
+      <td>${team.anmelder || ''}</td>
+      <td>${team.email || ''}</td>
+      <td>
+        <button class="${statusButtonClass}" onclick="toggleStatus(${team.id})">
+          ${team.status === "angemeldet" ? "Abmelden" : "Anmelden"}
+        </button>
+      </td>
+      <td>
+        <input type="number" value="${team.teilnehmerzahl || 0}" onchange="updateTeilnehmer(${team.id}, this.value)">
+      </td>
+      <td>
+        <button class="extra" onclick="extraAction(${team.id})">Extra</button>
+      </td>
+    `;
+      tbody.appendChild(tr);
+    });
+  }
+
+
+  function updateStats() {
+    const filteredTeams = currentAlphaFilter ? teams.filter(t => t.name.toUpperCase().startsWith(currentAlphaFilter)) : teams;
+    const teamCount = filteredTeams.length;
+    const angemeldetCount = filteredTeams.filter(t => t.status === "angemeldet").length;
+    const abgemeldetCount = filteredTeams.filter(t => t.status === "abgemeldet").length;
+    const teilnehmerCount = filteredTeams.reduce((sum, t) => sum + (t.teilnehmerzahl || 0), 0);
+
+    document.getElementById("teamCount").textContent = teamCount;
+    document.getElementById("angemeldetCount").textContent = angemeldetCount;
+    document.getElementById("abgemeldetCount").textContent = abgemeldetCount;
+    document.getElementById("teilnehmerCount").textContent = teilnehmerCount;
+  }
+
+  async function toggleStatus(id) {
+    const team = teams.find(t => t.id === id);
+    const newStatus = team.status === "angemeldet" ? "abgemeldet" : "angemeldet";
+
+    await fetch(`http://192.168.0.187:3002/teams/${id}/status`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: newStatus })
+    });
+
+    team.status = newStatus;
+    renderTeams();
+    updateStats();
+  }
+
+  async function updateTeilnehmer(id, value) {
+    const team = teams.find(t => t.id === id);
+    const newValue = parseInt(value) || 0;
+
+    await fetch(`http://192.168.0.187:3002/teams/${id}/teilnehmer`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ teilnehmerzahl: newValue })
+    });
+
+    team.teilnehmerzahl = newValue;
+    updateStats();
+  }
+
+  function extraAction(id) {
+    alert("Extra-Button für Team ID " + id);
+  }
+
+  function filterTeams() {
+    renderTeams();
+  }
+
+  loadTeams();
+</script>
+</body>
+</html>
