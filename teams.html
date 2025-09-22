@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="UTF-8" />
   <title>Team Anmeldung</title>
   <style>
     body { font-family: Arial, sans-serif; margin: 20px; }
@@ -10,18 +10,33 @@
     tr.neutral { background-color: #f9f9f9; }
     tr.angemeldet { background-color: #c8f7c5; }
     tr.abgemeldet { background-color: #f7c5c5; }
-    input[type="number"] { width: 60px; padding: 4px; }
-    button { padding: 5px 10px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; margin: 2px; }
+    input[type="number"] { width: 80px; padding: 4px; }
+    button { padding: 6px 10px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; margin: 2px; }
     button.angemeldet { background-color: #4CAF50; color: white; }
     button.abgemeldet { background-color: #f44336; color: white; }
     button.extra { background-color: #2196F3; color: white; }
-    button.alpha { background-color: #ddd; color: black; }
-    #stats { margin-bottom: 15px; font-size: 16px; }
-    #search { padding: 5px; width: 200px; margin-bottom: 10px; }
+    button.alpha { background-color: #eee; color: #333; }
+    #stats { margin-bottom: 12px; font-size: 16px; }
+    #search { padding: 6px; width: 220px; margin-bottom: 10px; }
+    #importBtn { background-color: #ff9800; color: white; font-weight: bold; padding: 8px 14px; border-radius: 6px; }
+    #importBtn[disabled] { opacity: 0.6; cursor: not-allowed; }
+    #importMessage { margin-left: 10px; font-style: italic; }
+    #alphaFilter { margin-bottom: 8px; }
   </style>
 </head>
 <body>
+<h1>Navigation</h1>
+<div class="action-buttons">
+  <button class="back-button" onclick="window.location.href='/kasse/admin.html'">Admin</button>
+  <button class="back-button" onclick="window.location.href='/kasse/index.html'">Kassen</button>
+</div>
+
 <h1>Team Anmeldung</h1>
+
+<div id="controls">
+  <button id="importBtn">Google Sheet Import starten</button>
+  <span id="importMessage"></span>
+</div>
 
 <!-- Statistik -->
 <div id="stats">
@@ -34,7 +49,7 @@
 <!-- Buchstaben Filter -->
 <div id="alphaFilter"></div>
 
-<input type="text" id="search" placeholder="Team suchen..." onkeyup="filterTeams()">
+<input type="text" id="search" placeholder="Team suchen..." oninput="filterTeams()" />
 
 <table id="teamTable">
   <thead>
@@ -52,133 +67,161 @@
 </table>
 
 <script>
+  const API_BASE = 'http://192.168.0.187:3002'; // <-- ggf. anpassen
   let teams = [];
-  let currentAlphaFilter = ''; // für A-Z Filter
+  let currentAlphaFilter = '';
 
-  async function loadTeams() {
-    const res = await fetch("http://192.168.0.187:3002/teams");
-    teams = await res.json();
-    renderAlphaButtons();
-    renderTeams();
-    updateStats();
-  }
+  document.getElementById('importBtn').addEventListener('click', async () => {
+    const ok = confirm('⚠️ Achtung! Der Import überschreibt ALLE bestehenden Team-Daten. Fortfahren?');
+    if (!ok) return;
 
+    const btn = document.getElementById('importBtn');
+    const msg = document.getElementById('importMessage');
+    btn.disabled = true;
+    msg.textContent = 'Import läuft... bitte warten ⏳';
+
+    try {
+      const res = await fetch(`${API_BASE}/import-teams`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        msg.textContent = '✅ Import erfolgreich. Daten werden neu geladen...';
+        await loadTeams(); // neue Daten laden
+      } else {
+        msg.textContent = '❌ Import fehlgeschlagen: ' + (data.message || res.statusText);
+      }
+    } catch (err) {
+      console.error(err);
+      msg.textContent = '⚠️ Import fehlgeschlagen (Netzwerk/Server)';
+    } finally {
+      btn.disabled = false;
+      setTimeout(() => { document.getElementById('importMessage').textContent = ''; }, 5000);
+    }
+  });
+
+  // Alphabet-Buttons
   function renderAlphaButtons() {
     const container = document.getElementById('alphaFilter');
     container.innerHTML = '';
-    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-    letters.forEach(letter => {
-      const btn = document.createElement('button');
-      btn.textContent = letter;
-      btn.className = 'alpha';
-      btn.onclick = () => {
-        currentAlphaFilter = letter;
-        renderTeams();
-      };
-      container.appendChild(btn);
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(letter => {
+      const b = document.createElement('button');
+      b.className = 'alpha';
+      b.textContent = letter;
+      b.onclick = () => { currentAlphaFilter = letter; renderTeams(); updateStats(); };
+      container.appendChild(b);
     });
+    const all = document.createElement('button');
+    all.className = 'alpha';
+    all.textContent = 'Alle';
+    all.onclick = () => { currentAlphaFilter = ''; renderTeams(); updateStats(); };
+    container.appendChild(all);
+  }
 
-    const resetBtn = document.createElement('button');
-    resetBtn.textContent = 'Alle';
-    resetBtn.className = 'alpha';
-    resetBtn.onclick = () => {
-      currentAlphaFilter = '';
+  async function loadTeams() {
+    try {
+      const res = await fetch(`${API_BASE}/teams`);
+      teams = await res.json();
+      renderAlphaButtons();
       renderTeams();
-    };
-    container.appendChild(resetBtn);
+      updateStats();
+    } catch (err) {
+      console.error('Fehler beim Laden der Teams', err);
+      alert('Fehler beim Laden der Teams (siehe Konsole).');
+    }
   }
 
   function renderTeams() {
-    const tbody = document.querySelector("#teamTable tbody");
-    tbody.innerHTML = "";
-
-    const searchFilter = document.getElementById("search").value.toLowerCase();
+    const tbody = document.querySelector('#teamTable tbody');
+    tbody.innerHTML = '';
+    const searchFilter = document.getElementById('search').value.trim().toLowerCase();
 
     teams.forEach(team => {
-      // Filter nach A-Z
-      if(currentAlphaFilter && !team.name.toUpperCase().startsWith(currentAlphaFilter)) return;
+      if (currentAlphaFilter && !team.name.toUpperCase().startsWith(currentAlphaFilter)) return;
+      if (searchFilter && !team.name.toLowerCase().includes(searchFilter) && !(team.anmelder||'').toLowerCase().includes(searchFilter) && !(team.email||'').toLowerCase().includes(searchFilter)) return;
 
-      // Filter nach Suchtext
-      if(searchFilter && !team.name.toLowerCase().includes(searchFilter)) return;
-
-      const tr = document.createElement("tr");
-      tr.className = team.status || "neutral";
-
-      const statusButtonClass = team.status === "angemeldet" ? "angemeldet" :
-              team.status === "abgemeldet" ? "abgemeldet" : "";
+      const tr = document.createElement('tr');
+      tr.className = team.status || 'neutral';
+      const statusButtonClass = team.status === 'angemeldet' ? 'angemeldet' : (team.status === 'abgemeldet' ? 'abgemeldet' : '');
 
       tr.innerHTML = `
-      <td>${team.id}</td>
-      <td>${team.name}</td>
-      <td>${team.anmelder || ''}</td>
-      <td>${team.email || ''}</td>
-      <td>
-        <button class="${statusButtonClass}" onclick="toggleStatus(${team.id})">
-          ${team.status === "angemeldet" ? "Abmelden" : "Anmelden"}
-        </button>
-      </td>
-      <td>
-        <input type="number" value="${team.teilnehmerzahl || 0}" onchange="updateTeilnehmer(${team.id}, this.value)">
-      </td>
-      <td>
-        <button class="extra" onclick="extraAction(${team.id})">Extra</button>
-      </td>
-    `;
+        <td>${team.id ?? ''}</td>
+        <td>${team.name ?? ''}</td>
+        <td>${team.anmelder ?? ''}</td>
+        <td>${team.email ?? ''}</td>
+        <td><button class="${statusButtonClass}" onclick="toggleStatus(${team.id})">${team.status === 'angemeldet' ? 'Abmelden' : 'Anmelden'}</button></td>
+        <td><input type="number" value="${team.teilnehmerzahl ?? 0}" onchange="updateTeilnehmer(${team.id}, this.value)"></td>
+        <td><button class="extra" onclick="extraAction(${team.id})">Extra</button></td>
+      `;
       tbody.appendChild(tr);
     });
   }
 
-
   function updateStats() {
-    const filteredTeams = currentAlphaFilter ? teams.filter(t => t.name.toUpperCase().startsWith(currentAlphaFilter)) : teams;
-    const teamCount = filteredTeams.length;
-    const angemeldetCount = filteredTeams.filter(t => t.status === "angemeldet").length;
-    const abgemeldetCount = filteredTeams.filter(t => t.status === "abgemeldet").length;
-    const teilnehmerCount = filteredTeams.reduce((sum, t) => sum + (t.teilnehmerzahl || 0), 0);
+    // Statistik nur für aktuell sichtbare / gefilterte Teams
+    const searchFilter = document.getElementById('search').value.trim().toLowerCase();
+    const filtered = teams.filter(team => {
+      if (currentAlphaFilter && !team.name.toUpperCase().startsWith(currentAlphaFilter)) return false;
+      if (searchFilter && !team.name.toLowerCase().includes(searchFilter) && !(team.anmelder||'').toLowerCase().includes(searchFilter) && !(team.email||'').toLowerCase().includes(searchFilter)) return false;
+      return true;
+    });
 
-    document.getElementById("teamCount").textContent = teamCount;
-    document.getElementById("angemeldetCount").textContent = angemeldetCount;
-    document.getElementById("abgemeldetCount").textContent = abgemeldetCount;
-    document.getElementById("teilnehmerCount").textContent = teilnehmerCount;
+    const teamCount = filtered.length;
+    const angemeldetCount = filtered.filter(t => t.status === 'angemeldet').length;
+    const abgemeldetCount = filtered.filter(t => t.status === 'abgemeldet').length;
+    const teilnehmerCount = filtered.reduce((s,t)=> s + (t.teilnehmerzahl ? Number(t.teilnehmerzahl) : 0), 0);
+
+    document.getElementById('teamCount').textContent = teamCount;
+    document.getElementById('angemeldetCount').textContent = angemeldetCount;
+    document.getElementById('abgemeldetCount').textContent = abgemeldetCount;
+    document.getElementById('teilnehmerCount').textContent = teilnehmerCount;
   }
 
   async function toggleStatus(id) {
-    const team = teams.find(t => t.id === id);
-    const newStatus = team.status === "angemeldet" ? "abgemeldet" : "angemeldet";
-
-    await fetch(`http://192.168.0.187:3002/teams/${id}/status`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: newStatus })
-    });
-
-    team.status = newStatus;
-    renderTeams();
-    updateStats();
+    const t = teams.find(x => x.id === id);
+    if (!t) return;
+    const newStatus = t.status === 'angemeldet' ? 'abgemeldet' : 'angemeldet';
+    try {
+      await fetch(`${API_BASE}/teams/${id}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      });
+      t.status = newStatus;
+      renderTeams();
+      updateStats();
+    } catch (err) {
+      console.error(err);
+      alert('Fehler beim Ändern des Status');
+    }
   }
 
   async function updateTeilnehmer(id, value) {
-    const team = teams.find(t => t.id === id);
-    const newValue = parseInt(value) || 0;
-
-    await fetch(`http://192.168.0.187:3002/teams/${id}/teilnehmer`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ teilnehmerzahl: newValue })
-    });
-
-    team.teilnehmerzahl = newValue;
-    updateStats();
+    const t = teams.find(x => x.id === id);
+    if (!t) return;
+    const newVal = parseInt(value || 0, 10);
+    try {
+      await fetch(`${API_BASE}/teams/${id}/teilnehmer`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teilnehmerzahl: newVal })
+      });
+      t.teilnehmerzahl = newVal;
+      updateStats();
+    } catch (err) {
+      console.error(err);
+      alert('Fehler beim Aktualisieren der Teilnehmerzahl');
+    }
   }
 
   function extraAction(id) {
-    alert("Extra-Button für Team ID " + id);
+    alert('Extra-Button für Team ID ' + id);
   }
 
   function filterTeams() {
     renderTeams();
+    updateStats();
   }
 
+  // initial
   loadTeams();
 </script>
 </body>
